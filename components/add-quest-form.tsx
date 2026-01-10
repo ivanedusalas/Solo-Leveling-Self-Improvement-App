@@ -500,6 +500,7 @@ export function AddQuestForm() {
                     name="expReward"
                     type="number"
                     min="1"
+                    max="500"
                     value={formData.expReward}
                     onChange={handleChange}
                     className="bg-[#0a0e14] border-[#1e2a3a]"
@@ -513,6 +514,7 @@ export function AddQuestForm() {
                     name="statPointsReward"
                     type="number"
                     min="0"
+                    max="10"
                     value={formData.statPointsReward}
                     onChange={handleChange}
                     className="bg-[#0a0e14] border-[#1e2a3a]"
@@ -526,6 +528,7 @@ export function AddQuestForm() {
                   name="goldReward"
                   type="number"
                   min="0"
+                  max="1000"
                   value={formData.goldReward}
                   onChange={handleChange}
                   className="bg-[#0a0e14] border-[#1e2a3a]"
@@ -543,6 +546,7 @@ export function AddQuestForm() {
                       name="strReward"
                       type="number"
                       min="0"
+                      max="10"
                       value={formData.strReward}
                       onChange={handleChange}
                       className="bg-[#0a0e14] border-[#1e2a3a] h-8"
@@ -557,6 +561,7 @@ export function AddQuestForm() {
                       name="agiReward"
                       type="number"
                       min="0"
+                      max="10"
                       value={formData.agiReward}
                       onChange={handleChange}
                       className="bg-[#0a0e14] border-[#1e2a3a] h-8"
@@ -571,6 +576,7 @@ export function AddQuestForm() {
                       name="perReward"
                       type="number"
                       min="0"
+                      max="10"
                       value={formData.perReward}
                       onChange={handleChange}
                       className="bg-[#0a0e14] border-[#1e2a3a] h-8"
@@ -585,6 +591,7 @@ export function AddQuestForm() {
                       name="intReward"
                       type="number"
                       min="0"
+                      max="10"
                       value={formData.intReward}
                       onChange={handleChange}
                       className="bg-[#0a0e14] border-[#1e2a3a] h-8"
@@ -599,6 +606,7 @@ export function AddQuestForm() {
                       name="vitReward"
                       type="number"
                       min="0"
+                      max="10"
                       value={formData.vitReward}
                       onChange={handleChange}
                       className="bg-[#0a0e14] border-[#1e2a3a] h-8"
