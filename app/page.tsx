@@ -114,7 +114,7 @@ export default function Dashboard() {
                       Inventario
                     </Link>
                     <Link
-                      href="/equipment"
+                      href="/equipamiento"
                       className="text-base font-medium hover:text-[#4cc9ff] transition-colors"
                     >
                       Equipamiento
@@ -312,9 +312,9 @@ export default function Dashboard() {
           <div className="p-6 relative z-10">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-xl uppercase tracking-wider text-[#4cc9ff]">
-                EQUIPMENT
+                EQUIPAMIENTO
               </h2>
-              <Link href="/equipment">
+              <Link href="/equipamiento">
                 <Button className="bg-transparent border border-[#4cc9ff] hover:bg-[#4cc9ff]/10 text-[#4cc9ff]">
                   View All
                 </Button>
@@ -359,11 +359,11 @@ export default function Dashboard() {
           <div className="p-6 relative z-10">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-xl uppercase tracking-wider text-[#4cc9ff]">
-                ACTIVE QUESTS
+                MISIONES ACTIVAS
               </h2>
-              <Link href="/quests">
+              <Link href="/misiones">
                 <Button className="bg-transparent border border-[#4cc9ff] hover:bg-[#4cc9ff]/10 text-[#4cc9ff]">
-                  View All
+                  Ver Todas
                 </Button>
               </Link>
             </div>
