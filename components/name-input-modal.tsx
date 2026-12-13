@@ -88,20 +88,20 @@ export function NameInputModal() {
         }
       >
         <DialogHeader>
-          <DialogTitle className="text-[#4cc9ff]">Welcome, Hunter</DialogTitle>
+          <DialogTitle className="text-[#4cc9ff]">Bienvenido, Cazador</DialogTitle>
           <DialogDescription className="text-[#8bacc1]">
-            Before you begin your journey, please tell us your name.
+            Antes de comenzar tu viaje, por favor dinos tu nombre.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit}>
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
-              <Label htmlFor="name">Your Name</Label>
+              <Label htmlFor="name">Tu Nombre</Label>
               <Input
                 id="name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Enter your name"
+                placeholder="Escribe tu nombre"
                 className="bg-[#0a0e14] border-[#1e2a3a] focus-visible:ring-[#4cc9ff]"
                 required
                 autoFocus
@@ -114,7 +114,7 @@ export function NameInputModal() {
               className="w-full bg-transparent border border-[#4cc9ff] hover:bg-[#4cc9ff]/10 text-[#4cc9ff]"
               disabled={!name.trim()}
             >
-              Begin Adventure
+              Comenzar Aventura
             </Button>
           </DialogFooter>
         </form>
