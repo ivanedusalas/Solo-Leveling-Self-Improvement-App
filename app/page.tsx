@@ -43,10 +43,10 @@ export default function Dashboard() {
           <div className="flex items-center gap-4">
             <div className="hidden md:flex items-center gap-6">
               <Link
-                href="/quests"
+                href="/misiones"
                 className="text-sm font-medium hover:text-[#4cc9ff] transition-colors"
               >
-                Quests
+                Misiones
               </Link>
               <Link
                 href="/inventory"
@@ -102,13 +102,13 @@ export default function Dashboard() {
                   </div>
                   <nav className="flex flex-col gap-4">
                     <Link
-                      href="/quests"
+                      href="/misiones"
                       className="text-base font-medium hover:text-[#4cc9ff] transition-colors"
                     >
-                      Quests
+                      Misiones
                     </Link>
                     <Link
-                      href="/inventory"
+                      href="/inventario"
                       className="text-base font-medium hover:text-[#4cc9ff] transition-colors"
                     >
                       Inventory
