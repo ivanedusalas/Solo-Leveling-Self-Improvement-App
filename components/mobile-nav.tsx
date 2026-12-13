@@ -9,22 +9,22 @@ export function MobileNav() {
 
   const navItems = [
     {
-      name: "Home",
+      name: "Inicio",
       href: "/",
       icon: <Home className="h-5 w-5" />,
     },
     {
-      name: "Quests",
+      name: "Misiones",
       href: "/quests",
       icon: <Scroll className="h-5 w-5" />,
     },
     {
-      name: "Inventory",
+      name: "Inventario",
       href: "/inventory",
       icon: <Backpack className="h-5 w-5" />,
     },
     {
-      name: "Combat",
+      name: "Combate",
       href: "/combat",
       icon: <Sword className="h-5 w-5" />,
     },
