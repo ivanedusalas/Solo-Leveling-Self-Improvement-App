@@ -49,34 +49,34 @@ export default function Dashboard() {
                 Misiones
               </Link>
               <Link
-                href="/inventory"
+                href="/inventario"
                 className="text-sm font-medium hover:text-[#4cc9ff] transition-colors"
               >
-                Inventory
+                Inventario
               </Link>
               <Link
-                href="/equipment"
+                href="/equipamento"
                 className="text-sm font-medium hover:text-[#4cc9ff] transition-colors"
               >
-                Equipment
+                Equipamiento
               </Link>
               <Link
-                href="/combat"
+                href="/combate"
                 className="text-sm font-medium hover:text-[#4cc9ff] transition-colors"
               >
-                Combat
+                Combate
               </Link>
               <Link
-                href="/skills"
+                href="/habilidades"
                 className="text-sm font-medium hover:text-[#4cc9ff] transition-colors"
               >
-                Skills
+                Habilidades
               </Link>
               <Link
-                href="/profile"
+                href="/perfil"
                 className="text-sm font-medium hover:text-[#4cc9ff] transition-colors"
               >
-                Profile
+                Perfil
               </Link>
             </div>
             <div className="hidden">
@@ -111,25 +111,25 @@ export default function Dashboard() {
                       href="/inventario"
                       className="text-base font-medium hover:text-[#4cc9ff] transition-colors"
                     >
-                      Inventory
+                      Inventario
                     </Link>
                     <Link
                       href="/equipment"
                       className="text-base font-medium hover:text-[#4cc9ff] transition-colors"
                     >
-                      Equipment
+                      Equipamiento
                     </Link>
                     <Link
-                      href="/combat"
+                      href="/combate"
                       className="text-base font-medium hover:text-[#4cc9ff] transition-colors"
                     >
-                      Combat
+                      Combate
                     </Link>
                     <Link
-                      href="/skills"
+                      href="/habilidades"
                       className="text-base font-medium hover:text-[#4cc9ff] transition-colors"
                     >
-                      Skills
+                      Habilidades
                     </Link>
                   </nav>
                 </SheetContent>
