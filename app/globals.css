@@ -114,3 +114,51 @@
 .animate-fadeIn {
   animation: fadeIn 0.3s ease-out forwards;
 }
+/* ====== Solo Leveling System Effects ====== */
+
+/* Scanline que recorre la ventana de arriba a abajo */
+@keyframes system-scan {
+  0%   { top: -6rem; opacity: 0; }
+  10%  { opacity: 1; }
+  90%  { opacity: 1; }
+  100% { top: 100%; opacity: 0; }
+}
+.system-scanline {
+  animation: system-scan 4s linear infinite;
+}
+
+/* Aparición de ventana (boot) */
+@keyframes system-boot {
+  0%   { opacity: 0; transform: translateY(8px) scale(0.98); filter: blur(4px); }
+  60%  { opacity: 1; filter: blur(0); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.system-boot {
+  animation: system-boot 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Pulso del glow del borde */
+@keyframes system-pulse {
+  0%, 100% { box-shadow: 0 0 15px rgba(34, 211, 238, 0.25), inset 0 0 20px rgba(34, 211, 238, 0.05); }
+  50%      { box-shadow: 0 0 25px rgba(34, 211, 238, 0.45), inset 0 0 25px rgba(34, 211, 238, 0.08); }
+}
+.system-pulse {
+  animation: system-pulse 2.4s ease-in-out infinite;
+}
+
+/* Parpadeo sutil tipo CRT */
+@keyframes system-flicker {
+  0%, 100% { opacity: 1; }
+  92%      { opacity: 1; }
+  93%      { opacity: 0.85; }
+  94%      { opacity: 1; }
+}
+.system-flicker {
+  animation: system-flicker 6s linear infinite;
+}
+
+/* Línea base reutilizable (opcional para dividers) */
+.system-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(34,211,238,0.5), transparent);
+}
