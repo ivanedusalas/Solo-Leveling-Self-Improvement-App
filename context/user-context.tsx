@@ -22,11 +22,18 @@ import {
   useConsumableItem,
 } from "@/utils/storage";
 import type { InventoryItem } from "@/data/enemies";
-// Add these imports
 import { v4 as uuidv4 } from "uuid";
 import { Quest } from "@/interface/quest.interface";
+import {
+  DAILY_QUEST_TEMPLATES,
+  getTodayKey,
+  type DailyQuestsState,
+} from "@/lib/daily-quests";
+import { getRankInfo, type RankInfo } from "@/lib/ranks";
+import { AwakeningModal } from "@/components/system/awakening-modal";
 
-// Update the UserContextType interface to include quest management functions
+const DAILY_QUESTS_STORAGE_KEY = "solo-leveling-daily-quests";
+
 interface UserContextType {
   userStats: UserStats;
   setUserStats: React.Dispatch<React.SetStateAction<UserStats>>;
@@ -53,6 +60,15 @@ interface UserContextType {
   resetLevelUpCount: () => void;
   inCombat: boolean;
   setInCombat: React.Dispatch<React.SetStateAction<boolean>>;
+  // Daily quests
+  dailyQuests: DailyQuestsState | null;
+  completeDailyQuest: (questId: string) => void;
+  syncDailyQuests: () => void;
+  // Rank / Awakening
+  rank: RankInfo;
+  pendingRankUp: RankInfo | null;
+  showAwakeningModal: boolean;
+  acknowledgeAwakening: () => void;
 }
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
@@ -61,16 +77,22 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const [userStats, setUserStats] = useState<UserStats>(initialUserStats);
   const [isInitialized, setIsInitialized] = useState(false);
   const [itemToUse, setItemToUse] = useState<string | null>(null);
-  // Add state to track level up events
   const [levelUpCount, setLevelUpCount] = useState(0);
   const [showLevelUpModal, setShowLevelUpModal] = useState(false);
-  // Track last recovery time for HP and MP regeneration
   const [lastRecoveryTime, setLastRecoveryTime] = useState<number>(Date.now());
   const recoveryIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  // Add state to track if player is in combat
   const [inCombat, setInCombat] = useState(false);
 
-  // Reset level up count
+  // Daily quests
+  const [dailyQuests, setDailyQuests] = useState<DailyQuestsState | null>(null);
+  const [isDailyInitialized, setIsDailyInitialized] = useState(false);
+  const dailyQuestsRef = useRef<DailyQuestsState | null>(null);
+
+  // Rank / Awakening
+  const [pendingRankUp, setPendingRankUp] = useState<RankInfo | null>(null);
+  const [showAwakeningModal, setShowAwakeningModal] = useState(false);
+  const lastRankRef = useRef<string | null>(null);
+
   const resetLevelUpCount = () => {
     setLevelUpCount(0);
   };
@@ -79,29 +101,24 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let loadedStats = loadUserStats();
 
-    // Check if there's a last recovery time stored in localStorage
     const storedLastRecoveryTime = localStorage.getItem("lastRecoveryTime");
     if (storedLastRecoveryTime) {
       setLastRecoveryTime(parseInt(storedLastRecoveryTime, 10));
     }
 
-    // Check for recovery that should have happened while offline
     if (storedLastRecoveryTime) {
       const lastTime = parseInt(storedLastRecoveryTime, 10);
       const now = Date.now();
-      const RECOVERY_INTERVAL = 500 * 60 * 10; // 5 minutes in milliseconds
-      const RECOVERY_PERCENTAGE = 0.1; // 10%
+      const RECOVERY_INTERVAL = 500 * 60 * 10;
+      const RECOVERY_PERCENTAGE = 0.1;
 
-      // Calculate how many recovery periods have passed
       const timeDifference = now - lastTime;
       const recoveryPeriods = Math.floor(timeDifference / RECOVERY_INTERVAL);
 
       if (recoveryPeriods > 0) {
-        // Apply recovery for the time user was away
         const newStats = { ...loadedStats };
 
         if (newStats.hp < newStats.maxHp || newStats.mp < newStats.maxMp) {
-          // Calculate total recovery amount (capped at max values)
           const hpRecoveryTotal = Math.min(
             newStats.maxHp - newStats.hp,
             Math.floor(newStats.maxHp * RECOVERY_PERCENTAGE * recoveryPeriods)
@@ -112,11 +129,9 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
             Math.floor(newStats.maxMp * RECOVERY_PERCENTAGE * recoveryPeriods)
           );
 
-          // Apply the recovery
           newStats.hp = Math.min(newStats.maxHp, newStats.hp + hpRecoveryTotal);
           newStats.mp = Math.min(newStats.maxMp, newStats.mp + mpRecoveryTotal);
 
-          // Update the recovery time to reflect the most recent recovery
           const mostRecentRecoveryTime =
             lastTime + recoveryPeriods * RECOVERY_INTERVAL;
           setLastRecoveryTime(mostRecentRecoveryTime);
@@ -125,7 +140,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
             mostRecentRecoveryTime.toString()
           );
 
-          // Set the updated stats
           loadedStats = newStats;
         }
       }
@@ -142,38 +156,31 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }
   }, [userStats, isInitialized]);
 
-  // Natural HP and MP recovery system - 10% every 5 minutes when not in combat
+  // Natural HP and MP recovery system
   useEffect(() => {
     if (!isInitialized) return;
 
-    // Clear any existing interval
     if (recoveryIntervalRef.current) {
       clearInterval(recoveryIntervalRef.current);
     }
 
-    const RECOVERY_INTERVAL = 500 * 60 * 10; // 5 minutes (changed from 5)
-    const RECOVERY_PERCENTAGE = 0.1; // 10%
-    const CHECK_INTERVAL = 60000; // Check every minute
+    const RECOVERY_INTERVAL = 500 * 60 * 10;
+    const RECOVERY_PERCENTAGE = 0.1;
+    const CHECK_INTERVAL = 60000;
 
-    // Only proceed with recovery if not in combat
     if (!inCombat) {
-      // Check if player needs recovery (if HP or MP is below max)
       const needsRecovery =
         userStats.hp < userStats.maxHp || userStats.mp < userStats.maxMp;
 
       if (needsRecovery) {
-        // Set up interval for recovery
         recoveryIntervalRef.current = setInterval(() => {
           const now = Date.now();
           const timeSinceLastRecovery = now - lastRecoveryTime;
 
-          // Check if enough time has passed for recovery
           if (timeSinceLastRecovery >= RECOVERY_INTERVAL) {
             setUserStats((prevStats) => {
-              // Don't apply recovery if player is in combat
               if (inCombat) return prevStats;
 
-              // Calculate recovery amounts (10% of max values)
               const hpRecoveryAmount = Math.floor(
                 prevStats.maxHp * RECOVERY_PERCENTAGE
               );
@@ -181,7 +188,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
                 prevStats.maxMp * RECOVERY_PERCENTAGE
               );
 
-              // Calculate new HP and MP values, not exceeding max values
               const newHp = Math.min(
                 prevStats.maxHp,
                 prevStats.hp + hpRecoveryAmount
@@ -191,19 +197,13 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
                 prevStats.mp + mpRecoveryAmount
               );
 
-              // Only update if there's actual recovery
               if (newHp === prevStats.hp && newMp === prevStats.mp) {
                 return prevStats;
               }
 
-              return {
-                ...prevStats,
-                hp: newHp,
-                mp: newMp,
-              };
+              return { ...prevStats, hp: newHp, mp: newMp };
             });
 
-            // Update last recovery time and store in localStorage
             const newRecoveryTime = now;
             setLastRecoveryTime(newRecoveryTime);
             localStorage.setItem(
@@ -211,7 +211,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
               newRecoveryTime.toString()
             );
           }
-        }, CHECK_INTERVAL); // Check every minute
+        }, CHECK_INTERVAL);
       }
     }
 
@@ -230,25 +230,194 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     inCombat,
   ]);
 
-  // Update lastRecoveryTime in localStorage when component unmounts
   useEffect(() => {
     return () => {
       localStorage.setItem("lastRecoveryTime", lastRecoveryTime.toString());
     };
   }, [lastRecoveryTime]);
 
-  // Add experience points
+  // ============ DAILY QUESTS ============
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(DAILY_QUESTS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as DailyQuestsState;
+        dailyQuestsRef.current = parsed;
+        setDailyQuests(parsed);
+      } else {
+        const fresh: DailyQuestsState = {
+          dateKey: getTodayKey(),
+          completed: [],
+          streak: 0,
+          lastFailedDate: null,
+        };
+        dailyQuestsRef.current = fresh;
+        setDailyQuests(fresh);
+      }
+    } catch {
+      const fresh: DailyQuestsState = {
+        dateKey: getTodayKey(),
+        completed: [],
+        streak: 0,
+        lastFailedDate: null,
+      };
+      dailyQuestsRef.current = fresh;
+      setDailyQuests(fresh);
+    }
+    setIsDailyInitialized(true);
+  }, []);
+
+  useEffect(() => {
+    if (isDailyInitialized && dailyQuests) {
+      try {
+        localStorage.setItem(
+          DAILY_QUESTS_STORAGE_KEY,
+          JSON.stringify(dailyQuests)
+        );
+      } catch (e) {
+        console.error("Failed to save daily quests:", e);
+      }
+    }
+  }, [dailyQuests, isDailyInitialized]);
+
+  const syncDailyQuests = useCallback(() => {
+    const today = getTodayKey();
+    const current = dailyQuestsRef.current;
+
+    if (!current) {
+      const fresh: DailyQuestsState = {
+        dateKey: today,
+        completed: [],
+        streak: 0,
+        lastFailedDate: null,
+      };
+      dailyQuestsRef.current = fresh;
+      setDailyQuests(fresh);
+      return;
+    }
+
+    if (current.dateKey === today) return;
+
+    const allCompleted = DAILY_QUEST_TEMPLATES.every((t) =>
+      current.completed.includes(t.id)
+    );
+
+    const newStreak = allCompleted ? current.streak : 0;
+    const failedDate = allCompleted ? current.lastFailedDate : current.dateKey;
+
+    if (!allCompleted) {
+      setUserStats((prevStats) => ({
+        ...prevStats,
+        xp: Math.max(0, prevStats.xp - Math.ceil(prevStats.xp * 0.2)),
+      }));
+    }
+
+    const next: DailyQuestsState = {
+      dateKey: today,
+      completed: [],
+      streak: newStreak,
+      lastFailedDate: failedDate,
+    };
+    dailyQuestsRef.current = next;
+    setDailyQuests(next);
+  }, []);
+
+  useEffect(() => {
+    if (!isDailyInitialized) return;
+    syncDailyQuests();
+    const interval = setInterval(syncDailyQuests, 60_000);
+    return () => clearInterval(interval);
+  }, [isDailyInitialized, syncDailyQuests]);
+
+  const completeDailyQuest = useCallback((questId: string) => {
+    const template = DAILY_QUEST_TEMPLATES.find((t) => t.id === questId);
+    if (!template) return;
+
+    const current = dailyQuestsRef.current;
+    if (!current) return;
+    if (current.dateKey !== getTodayKey()) return;
+    if (current.completed.includes(questId)) return;
+
+    const newCompleted = [...current.completed, questId];
+    const allDone = DAILY_QUEST_TEMPLATES.every((t) =>
+      newCompleted.includes(t.id)
+    );
+    const nextDQ: DailyQuestsState = {
+      ...current,
+      completed: newCompleted,
+      streak: allDone ? current.streak + 1 : current.streak,
+    };
+    dailyQuestsRef.current = nextDQ;
+    setDailyQuests(nextDQ);
+
+    setUserStats((prevStats) => {
+      const prevLevel = prevStats.level;
+      let newStats = addExperience(prevStats, template.xpReward);
+
+      const levelDifference = newStats.level - prevLevel;
+      if (levelDifference > 0) {
+        setLevelUpCount(levelDifference);
+        setShowLevelUpModal(true);
+      }
+
+      const statKey = template.statReward.stat;
+      newStats = {
+        ...newStats,
+        stats: {
+          ...newStats.stats,
+          [statKey]: newStats.stats[statKey] + template.statReward.amount,
+        },
+      };
+
+      if (statKey === "vit") {
+        newStats.maxHp = Math.floor(
+          100 + newStats.level * 10 + newStats.stats.vit * 5
+        );
+        newStats.hp = newStats.maxHp;
+      }
+      if (statKey === "int") {
+        newStats.maxMp = Math.floor(
+          10 + newStats.level * 2 + newStats.stats.int * 2
+        );
+        newStats.mp = newStats.maxMp;
+      }
+
+      return newStats;
+    });
+  }, []);
+
+  // ============ RANK / AWAKENING ============
+
+  useEffect(() => {
+    if (!isInitialized) return;
+    const currentRank = getRankInfo(userStats.level);
+    if (lastRankRef.current === null) {
+      lastRankRef.current = currentRank.rank;
+      return;
+    }
+    if (lastRankRef.current !== currentRank.rank) {
+      setPendingRankUp(currentRank);
+      setShowAwakeningModal(true);
+      lastRankRef.current = currentRank.rank;
+    }
+  }, [userStats.level, isInitialized]);
+
+  const acknowledgeAwakening = useCallback(() => {
+    setShowAwakeningModal(false);
+    setPendingRankUp(null);
+  }, []);
+
+  // ============ EXISTING FUNCTIONS ============
+
   const addExp = (exp: number) => {
     const prevLevel = userStats.level;
 
     setUserStats((prevStats) => {
       const updatedStats = addExperience(prevStats, exp);
-
-      // Check if level increased and by how much
       const levelDifference = updatedStats.level - prevLevel;
 
       if (levelDifference > 0) {
-        // Update level up count and show modal
         setLevelUpCount(levelDifference);
         setShowLevelUpModal(true);
       }
@@ -257,39 +426,29 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  // Allocate a stat point
   const allocateStatPoint = (stat: keyof UserStats["stats"]) => {
     setUserStats((prevStats) => allocateStat(prevStats, stat));
   };
 
-  // Deallocate a stat point
   const deallocateStatPoint = (stat: keyof UserStats["stats"]) => {
     setUserStats((prevStats) => deallocateStat(prevStats, stat));
   };
 
-  // Add these functions to the UserProvider component
-  // Complete a quest
   const completeQuest = (questId: string) => {
     const prevLevel = userStats.level;
 
     setUserStats((prevStats) => {
-      // Find the quest
       const quest = prevStats.quests.find((q) => q.id === questId);
       if (!quest) return prevStats;
 
-      // First add the experience
       let newStats = addExperience(prevStats, quest.expReward);
-
-      // Check if level increased and by how much
       const levelDifference = newStats.level - prevLevel;
 
       if (levelDifference > 0) {
-        // Update level up count and show modal
         setLevelUpCount(levelDifference);
         setShowLevelUpModal(true);
       }
 
-      // Then add the stat points
       newStats = {
         ...newStats,
         statPoints: newStats.statPoints + quest.statPointsReward,
@@ -301,13 +460,12 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
                 progress: 100,
                 completed: true,
                 active: false,
-                completedAt: Date.now(), // Set completed timestamp
+                completedAt: Date.now(),
               }
             : q
         ),
       };
 
-      // Apply stat rewards if any
       if (quest.statRewards) {
         Object.entries(quest.statRewards).forEach(([stat, value]) => {
           if (value && value > 0) {
@@ -315,27 +473,24 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           }
         });
 
-        // Update derived stats
         if (quest.statRewards.vit) {
           newStats.maxHp = Math.floor(
             100 + newStats.level * 10 + newStats.stats.vit * 5
           );
-          newStats.hp = newStats.maxHp; // Fully heal on stat increase
+          newStats.hp = newStats.maxHp;
         }
         if (quest.statRewards.int) {
           newStats.maxMp = Math.floor(
             10 + newStats.level * 2 + newStats.stats.int * 2
           );
-          newStats.mp = newStats.maxMp; // Fully restore MP on stat increase
+          newStats.mp = newStats.maxMp;
         }
       }
 
-      // Add gold reward if any
       if (quest.goldReward) {
         newStats.gold += quest.goldReward;
       }
 
-      // Add item rewards if any
       if (quest.itemRewards && quest.itemRewards.length > 0) {
         quest.itemRewards.forEach((item) => {
           newStats = addItemToInventory(newStats, item);
@@ -346,7 +501,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  // Update quest progress
   const updateQuestProgress = (questId: string, progress: number) => {
     setUserStats((prevStats) => ({
       ...prevStats,
@@ -356,7 +510,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  // Add a custom quest
   const addCustomQuest = (
     quest: Omit<Quest, "id" | "active" | "completed" | "progress">
   ) => {
@@ -367,7 +520,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       completed: false,
       progress: 0,
       isCustom: true,
-      createdAt: Date.now(), // Set created timestamp
+      createdAt: Date.now(),
     };
 
     setUserStats((prevStats) => ({
@@ -376,7 +529,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  // Delete a quest
   const deleteQuest = (questId: string) => {
     setUserStats((prevStats) => ({
       ...prevStats,
@@ -384,24 +536,20 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  // Add an item to inventory
   const addItem = (item: InventoryItem) => {
     setUserStats((prevStats) => addItemToInventory(prevStats, item));
   };
 
-  // Remove an item from inventory
   const removeItem = (itemId: string, quantity?: number) => {
     setUserStats((prevStats) =>
       removeItemFromInventory(prevStats, itemId, quantity)
     );
   };
 
-  // Use a consumable item
   const useItem = (itemId: string) => {
     setItemToUse(itemId);
   };
 
-  // Add gold
   const addGold = (amount: number) => {
     setUserStats((prevStats) => ({
       ...prevStats,
@@ -420,7 +568,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     handleUseConsumableItem();
   }, [handleUseConsumableItem]);
 
-  // Add update quest function
   const updateQuest = (
     questId: string,
     updates: Partial<Omit<Quest, "id" | "completed" | "progress">>
@@ -429,16 +576,14 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       ...prevStats,
       quests: prevStats.quests.map((quest) =>
         quest.id === questId
-          ? {
-              ...quest,
-              ...updates,
-            }
+          ? { ...quest, ...updates }
           : quest
       ),
     }));
   };
 
-  // Update the UserContext.Provider value
+  const rank = getRankInfo(userStats.level);
+
   return (
     <UserContext.Provider
       value={{
@@ -462,9 +607,21 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         resetLevelUpCount,
         inCombat,
         setInCombat,
+        dailyQuests,
+        completeDailyQuest,
+        syncDailyQuests,
+        rank,
+        pendingRankUp,
+        showAwakeningModal,
+        acknowledgeAwakening,
       }}
     >
       {children}
+      <AwakeningModal
+        isOpen={showAwakeningModal}
+        rank={pendingRankUp}
+        onClose={acknowledgeAwakening}
+      />
     </UserContext.Provider>
   );
 }
@@ -475,4 +632,4 @@ export function useUser() {
     throw new Error("useUser must be used within a UserProvider");
   }
   return context;
-}
+  }
