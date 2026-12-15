@@ -12,6 +12,8 @@ import {
   Heart,
   Brain,
   Eye,
+  Ghost,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,6 +41,8 @@ import { enemies, type Enemy } from "@/data/enemies";
 import { CombatActions } from "@/components/combat-actions";
 import { EnemySelection } from "@/components/enemy-selection";
 import { CombatVisualization } from "@/components/combat-visualization";
+import { ShadowExtractionModal } from "@/components/system/shadow-extraction-modal";
+import { getShadowTemplate, type ShadowSoldier } from "@/lib/shadows";
 
 export default function CombatPage() {
   const {
@@ -50,6 +54,9 @@ export default function CombatPage() {
     removeItem,
     inCombat: contextInCombat,
     setInCombat: setContextInCombat,
+    extractShadow,
+    shadowTotals,
+    shadows,
   } = useUser();
   const { toast } = useToast();
 
@@ -82,11 +89,33 @@ export default function CombatPage() {
     undefined
   );
 
+  // Shadow extraction states
+  const [showExtractionModal, setShowExtractionModal] = useState(false);
+  const [extractionResult, setExtractionResult] = useState<{
+    success: boolean;
+    message: string;
+    shadow?: ShadowSoldier;
+  } | null>(null);
+  const [extractionAttempted, setExtractionAttempted] = useState(false);
+
+  // Effective stats with shadow bonuses
+  const effectiveStats = {
+    str: userStats.stats.str + (shadowTotals.strFlat || 0),
+    vit: userStats.stats.vit + (shadowTotals.vitFlat || 0),
+    agi: userStats.stats.agi + (shadowTotals.agiFlat || 0),
+    int: userStats.stats.int + (shadowTotals.intFlat || 0),
+    per: userStats.stats.per + (shadowTotals.perFlat || 0),
+  };
+
+  const expMultiplier = 1 + (shadowTotals.expPercent || 0) / 100;
+  const goldMultiplier = 1 + (shadowTotals.goldPercent || 0) / 100;
+  const boostedExp = Math.floor(rewards.exp * expMultiplier);
+  const boostedGold = Math.floor(rewards.gold * goldMultiplier);
+
   // Reset combat state when component unmounts
   useEffect(() => {
     return () => {
       if (inCombat) {
-        // Save player HP/MP state when leaving combat
         setUserStats((prev) => ({
           ...prev,
           hp: playerHp,
@@ -113,6 +142,9 @@ export default function CombatPage() {
     setIsDefending(false);
     setSkillCooldowns({});
     setCombatLog([]);
+    setShowExtractionModal(false);
+    setExtractionResult(null);
+    setExtractionAttempted(false);
   };
 
   // Calculate enemy HP based on level and vitality
@@ -130,14 +162,14 @@ export default function CombatPage() {
       1,
       Math.floor(attackerStr * 1.5 - defenderVit * 0.5)
     );
-    const randomFactor = 0.8 + Math.random() * 0.4; // 80% to 120% damage variation
+    const randomFactor = 0.8 + Math.random() * 0.4;
     const criticalMultiplier = isCritical ? 1.5 : 1;
     return Math.floor(baseDamage * randomFactor * criticalMultiplier);
   };
 
   // Check for critical hit based on agility
   const checkCritical = (agility: number) => {
-    const critChance = agility * 0.5; // 0.5% per agility point
+    const critChance = agility * 0.5;
     return Math.random() * 100 < critChance;
   };
 
@@ -145,14 +177,13 @@ export default function CombatPage() {
   const playerAttack = () => {
     if (!selectedEnemy || !inCombat || !playerTurn || isAnimating) return;
 
-    const isCritical = checkCritical(userStats.stats.agi);
+    const isCritical = checkCritical(effectiveStats.agi);
     const damage = calculateDamage(
-      userStats.stats.str,
+      effectiveStats.str,
       selectedEnemy.stats.vit,
       isCritical
     );
 
-    // Set current damage for visualization
     setCurrentDamage(damage);
     setIsCriticalHit(isCritical);
     setCurrentSkill(undefined);
@@ -170,28 +201,24 @@ export default function CombatPage() {
     if (!selectedEnemy || !inCombat) return;
 
     if (playerTurn) {
-      // Player attack logic after animation
       const newEnemyHp = Math.max(0, enemyHp - currentDamage);
       setEnemyHp(newEnemyHp);
 
       if (newEnemyHp <= 0) {
         endCombat(true);
-        return; // Important: Stop execution here to prevent enemy turn
+        return;
       } else {
         setPlayerTurn(false);
-        // Enemy's turn after a shorter delay
-        setTimeout(() => enemyTurn(), 300); // Reduced from 1000ms to 300ms
+        setTimeout(() => enemyTurn(), 300);
       }
     } else {
-      // Enemy attack logic after animation
       if (isDefending) {
         setIsDefending(false);
       }
 
-      // Check if player is defeated
       if (playerHp <= 0) {
         endCombat(false);
-        return; // Important: Stop execution here
+        return;
       }
 
       setPlayerTurn(true);
@@ -209,9 +236,8 @@ export default function CombatPage() {
     setTimeout(() => {
       setIsAnimating(false);
       setPlayerTurn(false);
-      // Enemy's turn after a shorter delay
-      setTimeout(() => enemyTurn(), 300); // Reduced from 500ms to 300ms
-    }, 600); // Reduced from 1000ms to 600ms
+      setTimeout(() => enemyTurn(), 300);
+    }, 600);
   };
 
   // Player uses a skill
@@ -240,10 +266,7 @@ export default function CombatPage() {
       return;
     }
 
-    // Reduce MP
     setPlayerMp((prev) => prev - mpCost);
-
-    // Set cooldown
     setSkillCooldowns((prev) => ({
       ...prev,
       [skillName]: cooldown,
@@ -251,33 +274,32 @@ export default function CombatPage() {
 
     let damage = 0;
 
-    // Different skills have different effects
     switch (skillName) {
       case "Power Strike":
         damage = calculateDamage(
-          userStats.stats.str * 2,
+          effectiveStats.str * 2,
           selectedEnemy.stats.vit
         );
         break;
       case "Double Slash":
         const hit1 = calculateDamage(
-          userStats.stats.str * 0.7,
+          effectiveStats.str * 0.7,
           selectedEnemy.stats.vit
         );
         const hit2 = calculateDamage(
-          userStats.stats.str * 0.7,
+          effectiveStats.str * 0.7,
           selectedEnemy.stats.vit
         );
         damage = hit1 + hit2;
         break;
       case "Fireball":
         damage = calculateDamage(
-          userStats.stats.int * 2,
+          effectiveStats.int * 2,
           selectedEnemy.stats.vit
         );
         break;
       case "Heal":
-        const healAmount = Math.floor(userStats.stats.int * 1.5);
+        const healAmount = Math.floor(effectiveStats.int * 1.5);
         setPlayerHp((prev) => Math.min(userStats.maxHp, prev + healAmount));
         damage = 0;
         break;
@@ -285,7 +307,6 @@ export default function CombatPage() {
         damage = 0;
     }
 
-    // Set current damage and skill for visualization
     setCurrentDamage(damage);
     setIsCriticalHit(false);
     setCurrentSkill(skillName);
@@ -312,9 +333,7 @@ export default function CombatPage() {
 
     let effectApplied = false;
 
-    // Apply item effects based on item type and id
     if (item.type === "Consumable") {
-      // First check for specific item IDs for built-in items
       if (item.id === "item-health-potion") {
         const healAmount = 100;
         setPlayerHp((prev) => Math.min(userStats.maxHp, prev + healAmount));
@@ -363,14 +382,11 @@ export default function CombatPage() {
           description: `You used a Mana Elixir and restored ${manaAmount} MP.`,
         });
         effectApplied = true;
-      }
-      // For other consumables, check name patterns
-      else if (
+      } else if (
         item.name.toLowerCase().includes("health") ||
         item.name.toLowerCase().includes("healing") ||
         item.name.toLowerCase().includes("hp")
       ) {
-        // Default healing amount (can be customized based on rarity)
         let healAmount = 50;
         if (item.rarity === "Uncommon") healAmount = 100;
         if (item.rarity === "Rare") healAmount = 200;
@@ -387,7 +403,6 @@ export default function CombatPage() {
         item.name.toLowerCase().includes("mana") ||
         item.name.toLowerCase().includes("mp")
       ) {
-        // Default mana restoration amount
         let manaAmount = 25;
         if (item.rarity === "Uncommon") manaAmount = 50;
         if (item.rarity === "Rare") manaAmount = 100;
@@ -417,12 +432,9 @@ export default function CombatPage() {
     }
 
     if (effectApplied) {
-      // Remove the item from inventory
       removeItem(itemId, 1);
-
-      // End player's turn
       setPlayerTurn(false);
-      setTimeout(() => enemyTurn(), 300); // Reduced from 1000ms to 300ms
+      setTimeout(() => enemyTurn(), 300);
     }
   };
 
@@ -430,7 +442,6 @@ export default function CombatPage() {
   const enemyTurn = () => {
     if (!selectedEnemy || !inCombat) return;
 
-    // Reduce cooldowns
     setSkillCooldowns((prev) => {
       const newCooldowns = { ...prev };
       Object.keys(newCooldowns).forEach((skill) => {
@@ -441,16 +452,13 @@ export default function CombatPage() {
       return newCooldowns;
     });
 
-    // Enemy decides what to do (for now, just basic attack)
     const damage = calculateDamage(
       selectedEnemy.stats.str,
-      userStats.stats.vit
+      effectiveStats.vit
     );
 
-    // Apply defense reduction if player is defending
     const actualDamage = isDefending ? Math.floor(damage * 0.5) : damage;
 
-    // Set current damage for visualization
     setCurrentDamage(actualDamage);
     setIsCriticalHit(false);
     setCurrentSkill(undefined);
@@ -458,17 +466,13 @@ export default function CombatPage() {
     setIsAnimating(true);
     setIsAttacking(true);
 
-    // Update player HP
     const newPlayerHp = Math.max(0, playerHp - actualDamage);
     setPlayerHp(newPlayerHp);
     addToCombatLog(
       `${selectedEnemy.name} attacked you for ${actualDamage} damage!`
     );
-
-    // Check if player is defeated - this will be handled in handleAnimationComplete
   };
 
-  // Add message to combat log
   const addToCombatLog = (message: string) => {
     setCombatLog((prev) => [...prev, message]);
   };
@@ -480,7 +484,6 @@ export default function CombatPage() {
     if (victory) {
       addToCombatLog(`You have defeated ${selectedEnemy.name}!`);
 
-      // Set rewards
       const combatRewards = {
         exp: selectedEnemy.rewards.exp,
         gold: selectedEnemy.rewards.gold,
@@ -497,12 +500,11 @@ export default function CombatPage() {
     } else {
       addToCombatLog(`You have been defeated by ${selectedEnemy.name}.`);
 
-      // Apply defeat penalties (lose some gold, etc.)
-      const goldLoss = Math.floor(userStats.gold * 0.1); // Lose 10% of gold
+      const goldLoss = Math.floor(userStats.gold * 0.1);
 
       setUserStats((prev) => ({
         ...prev,
-        hp: Math.max(1, Math.floor(prev.maxHp * 0.1)), // Restore to 10% HP
+        hp: Math.max(1, Math.floor(prev.maxHp * 0.1)),
         gold: Math.max(0, prev.gold - goldLoss),
       }));
 
@@ -516,28 +518,40 @@ export default function CombatPage() {
     setIsAttacking(false);
   };
 
+  // Extract shadow from defeated enemy
+  const handleExtractShadow = () => {
+    if (!selectedEnemy || extractionAttempted) return;
+
+    const result = extractShadow(selectedEnemy.id);
+    setExtractionResult(result);
+    setExtractionAttempted(true);
+    setShowExtractionModal(true);
+
+    if (result.success) {
+      addToCombatLog(
+        `¡LEVÁNTATE! ${result.shadow?.name} se ha unido a tu ejército.`
+      );
+    } else {
+      addToCombatLog(result.message);
+    }
+  };
+
   // Claim rewards after victory
   const claimRewards = () => {
     if (!selectedEnemy) return;
 
-    // Add experience
-    addExp(rewards.exp);
+    addExp(boostedExp);
+    addGold(boostedGold);
 
-    // Add gold
-    addGold(rewards.gold);
-
-    // Add items to inventory
     rewards.items.forEach((item) => {
       addItem(item);
     });
 
-    // Show toast notification
     toast({
       title: "Rewards Claimed",
-      description: `You gained ${rewards.exp} EXP, ${rewards.gold} Gold, and ${rewards.items.length} items.`,
+      description: `You gained ${boostedExp} EXP, ${boostedGold} Gold, and ${rewards.items.length} items.`,
     });
 
-    // Reset combat
     setShowRewards(false);
     setSelectedEnemy(null);
   };
@@ -558,8 +572,8 @@ export default function CombatPage() {
   const fleeCombat = () => {
     if (!inCombat || !selectedEnemy || isAnimating) return;
 
-    // 50% chance to successfully flee based on agility difference
-    const fleeChance = 50 + (userStats.stats.agi - selectedEnemy.stats.agi) * 2;
+    const fleeChance =
+      50 + (effectiveStats.agi - selectedEnemy.stats.agi) * 2;
 
     if (Math.random() * 100 < fleeChance) {
       toast({
@@ -574,7 +588,7 @@ export default function CombatPage() {
         description: "You failed to flee!",
       });
       setPlayerTurn(false);
-      setTimeout(() => enemyTurn(), 300); // Reduced from 1000ms to 300ms
+      setTimeout(() => enemyTurn(), 300);
     }
   };
 
@@ -598,7 +612,17 @@ export default function CombatPage() {
               Combat Arena
             </h1>
           </div>
-          <div className="flex items-center">
+          <div className="flex items-center gap-2">
+            <Link href="/sombras">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-[#a78bfa] hover:bg-[#1e2a3a] border border-purple-500/30"
+              >
+                <Ghost className="h-4 w-4 mr-1" />
+                Sombras ({shadows.length})
+              </Button>
+            </Link>
             <div className="bg-[#1e2a3a] px-3 py-1 rounded-lg flex items-center">
               <span className="text-[#8bacc1] mr-2">Gold:</span>
               <span className="text-yellow-400 font-bold">
@@ -633,300 +657,12 @@ export default function CombatPage() {
 
         {/* Main Combat Area */}
         <div className="grid grid-cols-1 gap-6">
-          {/* Left Column - Combat Area */}
           <div className="lg:col-span-1">
             {!selectedEnemy && !inCombat ? (
               <EnemySelection enemies={enemies} onSelectEnemy={startCombat} />
             ) : (
               <>
-                {/* Combat Visualization */}
                 {inCombat && selectedEnemy && (
                   <CombatVisualization
                     playerName={userStats.name || "Hunter"}
-                    enemyName={selectedEnemy.name}
-                    isPlayerTurn={playerTurn}
-                    isAttacking={isAttacking}
-                    isDefending={isDefending}
-                    attackDamage={currentDamage}
-                    isCritical={isCriticalHit}
-                    skillName={currentSkill}
-                    playerHp={playerHp}
-                    playerMaxHp={userStats.maxHp}
-                    playerMp={playerMp}
-                    playerMaxMp={userStats.maxMp}
-                    playerLevel={userStats.level}
-                    enemyHp={enemyHp}
-                    enemyMaxHp={enemyMaxHp}
-                    playerStats={userStats.stats}
-                    onAnimationComplete={handleAnimationComplete}
-                  />
-                )}
-
-                {!inCombat && selectedEnemy && (
-                  <Card className="bg-[#0a0e14]/80 border-[#1e2a3a] relative mb-4">
-                    <div className="absolute inset-0 border border-[#4cc9ff]/10"></div>
-                    <CardHeader className="pb-2 relative z-10">
-                      <div className="flex justify-between items-start">
-                        <CardTitle className="text-[#4cc9ff]">
-                          {selectedEnemy.name}
-                        </CardTitle>
-                        <Badge className="bg-[#1e2a3a]">
-                          Level {selectedEnemy.level}
-                        </Badge>
-                      </div>
-                      <CardDescription>
-                        {selectedEnemy.description}
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="relative z-10">
-                      {/* Enemy Stats */}
-                      <div className="grid grid-cols-3 gap-2 text-xs mb-4">
-                        <div className="flex flex-col items-center p-2 bg-[#1e2a3a] rounded-md">
-                          <Sword className="h-3 w-3 text-[#4cc9ff] mb-1" />
-                          <span className="text-[#8bacc1]">STR</span>
-                          <span>{selectedEnemy.stats.str}</span>
-                        </div>
-                        <div className="flex flex-col items-center p-2 bg-[#1e2a3a] rounded-md">
-                          <Shield className="h-3 w-3 text-[#4cc9ff] mb-1" />
-                          <span className="text-[#8bacc1]">VIT</span>
-                          <span>{selectedEnemy.stats.vit}</span>
-                        </div>
-                        <div className="flex flex-col items-center p-2 bg-[#1e2a3a] rounded-md">
-                          <Zap className="h-3 w-3 text-[#4cc9ff] mb-1" />
-                          <span className="text-[#8bacc1]">AGI</span>
-                          <span>{selectedEnemy.stats.agi}</span>
-                        </div>
-                        <div className="flex flex-col items-center p-2 bg-[#1e2a3a] rounded-md">
-                          <Brain className="h-3 w-3 text-[#4cc9ff] mb-1" />
-                          <span className="text-[#8bacc1]">INT</span>
-                          <span>{selectedEnemy.stats.int}</span>
-                        </div>
-                        <div className="flex flex-col items-center p-2 bg-[#1e2a3a] rounded-md">
-                          <Eye className="h-3 w-3 text-[#4cc9ff] mb-1" />
-                          <span className="text-[#8bacc1]">PER</span>
-                          <span>{selectedEnemy.stats.per}</span>
-                        </div>
-                      </div>
-                    </CardContent>
-                    {!inCombat && !showRewards && (
-                      <CardFooter className="relative z-10">
-                        <Button
-                          className="w-full bg-transparent border border-[#4cc9ff] hover:bg-[#4cc9ff]/10 text-[#4cc9ff]"
-                          onClick={() => startCombat(selectedEnemy)}
-                        >
-                          Start Combat
-                        </Button>
-                      </CardFooter>
-                    )}
-                    {showRewards && (
-                      <CardFooter className="relative z-10">
-                        <Button
-                          className="w-full bg-transparent border border-[#4cc9ff] hover:bg-[#4cc9ff]/10 text-[#4cc9ff]"
-                          onClick={claimRewards}
-                        >
-                          Claim Rewards
-                        </Button>
-                      </CardFooter>
-                    )}
-                  </Card>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Right Column - Player Stats (hidden during combat) */}
-          {!inCombat && (
-            <div className="lg:col-span-1">
-              <Card className="bg-[#0a0e14]/80 border-[#1e2a3a] relative h-full">
-                <div className="absolute inset-0 border border-[#4cc9ff]/10"></div>
-                <CardHeader className="pb-2 relative z-10">
-                  <CardTitle className="text-[#4cc9ff]">Your Stats</CardTitle>
-                  <CardDescription>
-                    Level {userStats.level} Hunter
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="relative z-10">
-                  {/* HP/MP Bars */}
-                  <div className="space-y-4">
-                    <div>
-                      <div className="flex justify-between text-xs mb-1">
-                        <span className="flex items-center">
-                          <Heart className="h-3 w-3 text-red-400 mr-1" />
-                          <span>HP</span>
-                        </span>
-                        <span>
-                          {playerHp}/{userStats.maxHp}
-                        </span>
-                      </div>
-                      <Progress
-                        value={(playerHp / userStats.maxHp) * 100}
-                        className="h-2 bg-[#1e2a3a]"
-                      >
-                        <div className="h-full bg-gradient-to-r from-red-500 to-red-600 rounded-full" />
-                      </Progress>
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between text-xs mb-1">
-                        <span className="flex items-center">
-                          <Zap className="h-3 w-3 text-blue-400 mr-1" />
-                          <span>MP</span>
-                        </span>
-                        <span>
-                          {playerMp}/{userStats.maxMp}
-                        </span>
-                      </div>
-                      <Progress
-                        value={(playerMp / userStats.maxMp) * 100}
-                        className="h-2 bg-[#1e2a3a]"
-                      >
-                        <div className="h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full" />
-                      </Progress>
-                    </div>
-                  </div>
-
-                  <Separator className="my-4 bg-[#1e2a3a]" />
-
-                  {/* Stats */}
-                  <div className="grid grid-cols-2 gap-y-2 text-sm">
-                    <div className="flex items-center">
-                      <Sword className="h-4 w-4 text-[#4cc9ff] mr-2" />
-                      <span className="text-[#8bacc1] mr-1">STR:</span>
-                      <span>{userStats.stats.str}</span>
-                    </div>
-                    <div className="flex items-center">
-                      <Shield className="h-4 w-4 text-[#4cc9ff] mr-2" />
-                      <span className="text-[#8bacc1] mr-1">VIT:</span>
-                      <span>{userStats.stats.vit}</span>
-                    </div>
-                    <div className="flex items-center">
-                      <Zap className="h-4 w-4 text-[#4cc9ff] mr-2" />
-                      <span className="text-[#8bacc1] mr-1">AGI:</span>
-                      <span>{userStats.stats.agi}</span>
-                    </div>
-                    <div className="flex items-center">
-                      <Brain className="h-4 w-4 text-[#4cc9ff] mr-2" />
-                      <span className="text-[#8bacc1] mr-1">INT:</span>
-                      <span>{userStats.stats.int}</span>
-                    </div>
-                    <div className="flex items-center">
-                      <Eye className="h-4 w-4 text-[#4cc9ff] mr-2" />
-                      <span className="text-[#8bacc1] mr-1">PER:</span>
-                      <span>{userStats.stats.per}</span>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          )}
-        </div>
-
-        {/* Combat Actions */}
-        {inCombat && playerTurn && (
-          <div className="mt-6">
-            <CombatActions
-              onAttack={playerAttack}
-              onDefend={playerDefend}
-              onUseSkill={playerUseSkill}
-              onUseItem={playerUseItem}
-              onFlee={fleeCombat}
-              playerStats={userStats}
-              playerMp={playerMp}
-              skillCooldowns={skillCooldowns}
-            />
-          </div>
-        )}
-
-        {/* Rewards Dialog */}
-        <Dialog open={showRewards} onOpenChange={setShowRewards}>
-          <DialogContent
-            className="bg-[#0a0e14] border-[#1e2a3a] text-[#e0f2ff] w-[90%] sm:max-w-md animate-solo-modal"
-            style={
-              {
-                "--solo-expand-duration": "0.5s",
-                "--solo-expand-easing": "cubic-bezier(0.16, 1, 0.3, 1)",
-              } as React.CSSProperties
-            }
-          >
-            <DialogHeader>
-              <DialogTitle className="text-[#4cc9ff]">
-                Victory Rewards
-              </DialogTitle>
-              <DialogDescription className="text-[#8bacc1]">
-                You have defeated {selectedEnemy?.name}!
-              </DialogDescription>
-            </DialogHeader>
-            <div className="py-4">
-              <div className="space-y-4">
-                <div className="flex justify-between items-center">
-                  <span>Experience:</span>
-                  <span className="text-[#4cc9ff] font-bold">
-                    {rewards.exp} EXP
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span>Gold:</span>
-                  <span className="text-yellow-400 font-bold">
-                    {rewards.gold} Gold
-                  </span>
-                </div>
-                <Separator className="bg-[#1e2a3a]" />
-                <div>
-                  <h4 className="mb-2 font-medium">Items:</h4>
-                  <div className="space-y-2">
-                    {rewards.items.map((item, index) => (
-                      <div
-                        key={index}
-                        className="flex justify-between items-center p-2 bg-[#1e2a3a] rounded-md"
-                      >
-                        <div className="flex items-center">
-                          <div
-                            className={`w-2 h-2 rounded-full mr-2 ${
-                              item.rarity === "Common"
-                                ? "bg-gray-400"
-                                : item.rarity === "Uncommon"
-                                ? "bg-green-400"
-                                : item.rarity === "Rare"
-                                ? "bg-[#4cc9ff]"
-                                : item.rarity === "Epic"
-                                ? "bg-purple-400"
-                                : "bg-yellow-400"
-                            }`}
-                          ></div>
-                          <span>{item.name}</span>
-                        </div>
-                        <Badge
-                          className={
-                            item.type === "Material"
-                              ? "bg-amber-900 text-amber-200"
-                              : item.type === "Weapon"
-                              ? "bg-red-900 text-red-200"
-                              : item.type === "Armor"
-                              ? "bg-blue-900 text-blue-200"
-                              : item.type === "Accessory"
-                              ? "bg-purple-900 text-purple-200"
-                              : "bg-green-900 text-green-200"
-                          }
-                        >
-                          {item.type}
-                        </Badge>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button
-                className="w-full bg-transparent border border-[#4cc9ff] hover:bg-[#4cc9ff]/10 text-[#4cc9ff]"
-                onClick={claimRewards}
-              >
-                Claim Rewards
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-    </div>
-  );
-}
+                  
