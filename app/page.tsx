@@ -18,6 +18,7 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useUser } from "@/context/user-context";
 import { MobileNav } from "@/components/mobile-nav";
 import { NameInputModal } from "@/components/name-input-modal";
+import { RankBadge } from "@/components/system/rank-badge";
 
 type RarityEs = "Común" | "Poco común" | "Raro" | "Épico" | "Legendario";
 
