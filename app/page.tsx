@@ -174,6 +174,9 @@ export default function Dashboard() {
                 <div className="text-sm uppercase tracking-wider text-[#8bacc1]">
                   NIVEL
                 </div>
+                <div className="mt-3 flex justify-center">
+                  <RankBadge />
+                </div>
 
                 <div className="mt-4">
                   <div className="text-xs text-[#8bacc1]">NOMBRE:</div>
