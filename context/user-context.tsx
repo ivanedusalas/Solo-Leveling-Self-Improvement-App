@@ -31,8 +31,16 @@ import {
 } from "@/lib/daily-quests";
 import { getRankInfo, type RankInfo } from "@/lib/ranks";
 import { AwakeningModal } from "@/components/system/awakening-modal";
+import {
+  type ShadowSoldier,
+  getShadowTemplate,
+  calculateShadowTotals,
+  getUpgradeCost,
+  type ShadowTotals,
+} from "@/lib/shadows";
 
 const DAILY_QUESTS_STORAGE_KEY = "solo-leveling-daily-quests";
+const SHADOWS_STORAGE_KEY = "solo-leveling-shadows";
 
 interface UserContextType {
   userStats: UserStats;
@@ -69,6 +77,15 @@ interface UserContextType {
   pendingRankUp: RankInfo | null;
   showAwakeningModal: boolean;
   acknowledgeAwakening: () => void;
+  // Shadows
+  shadows: ShadowSoldier[];
+  shadowTotals: ShadowTotals;
+  extractShadow: (enemyId: string) => {
+    success: boolean;
+    shadow?: ShadowSoldier;
+    message: string;
+  };
+  upgradeShadow: (shadowId: string) => { success: boolean; message: string };
 }
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
@@ -92,6 +109,11 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const [pendingRankUp, setPendingRankUp] = useState<RankInfo | null>(null);
   const [showAwakeningModal, setShowAwakeningModal] = useState(false);
   const lastRankRef = useRef<string | null>(null);
+
+  // Shadows
+  const [shadows, setShadows] = useState<ShadowSoldier[]>([]);
+  const [isShadowsInitialized, setIsShadowsInitialized] = useState(false);
+  const shadowsRef = useRef<ShadowSoldier[]>([]);
 
   const resetLevelUpCount = () => {
     setLevelUpCount(0);
@@ -307,10 +329,14 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     const failedDate = allCompleted ? current.lastFailedDate : current.dateKey;
 
     if (!allCompleted) {
-      setUserStats((prevStats) => ({
-        ...prevStats,
-        xp: Math.max(0, prevStats.xp - Math.ceil(prevStats.xp * 0.2)),
-      }));
+      setUserStats((prevStats) => {
+        const currentExp =
+          typeof prevStats.exp === "number" ? prevStats.exp : 0;
+        return {
+          ...prevStats,
+          exp: Math.max(0, currentExp - Math.ceil(currentExp * 0.2)),
+        };
+      });
     }
 
     const next: DailyQuestsState = {
@@ -407,6 +433,116 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     setShowAwakeningModal(false);
     setPendingRankUp(null);
   }, []);
+
+  // ============ SHADOWS ============
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(SHADOWS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as ShadowSoldier[];
+        shadowsRef.current = parsed;
+        setShadows(parsed);
+      }
+    } catch (e) {
+      console.error("Failed to load shadows:", e);
+    }
+    setIsShadowsInitialized(true);
+  }, []);
+
+  useEffect(() => {
+    if (isShadowsInitialized) {
+      try {
+        localStorage.setItem(SHADOWS_STORAGE_KEY, JSON.stringify(shadows));
+      } catch (e) {
+        console.error("Failed to save shadows:", e);
+      }
+    }
+  }, [shadows, isShadowsInitialized]);
+
+  const extractShadow = useCallback((enemyId: string) => {
+    const template = getShadowTemplate(enemyId);
+    if (!template) {
+      return { success: false, message: "Este enemigo no puede ser extraído." };
+    }
+
+    const roll = Math.random();
+    if (roll > template.extractionChance) {
+      return {
+        success: false,
+        message:
+          "La extracción de sombra ha fallado... El cadáver se desvanece en la oscuridad.",
+      };
+    }
+
+    const current = shadowsRef.current;
+    const existing = current.find((s) => s.enemyId === enemyId);
+    let createdOrUpdated: ShadowSoldier;
+
+    if (existing) {
+      createdOrUpdated = { ...existing, quantity: existing.quantity + 1 };
+      const next = current.map((s) =>
+        s.enemyId === enemyId ? createdOrUpdated : s
+      );
+      shadowsRef.current = next;
+      setShadows(next);
+    } else {
+      createdOrUpdated = {
+        id: uuidv4(),
+        enemyId,
+        name: template.shadowName,
+        title: template.title,
+        grade: template.grade,
+        level: 1,
+        quantity: 1,
+        bonus: template.bonus,
+        obtainedAt: Date.now(),
+      };
+      const next = [...current, createdOrUpdated];
+      shadowsRef.current = next;
+      setShadows(next);
+    }
+
+    return {
+      success: true,
+      shadow: createdOrUpdated,
+      message: `¡LEVÁNTATE! ${template.shadowName} se ha unido a tu Ejército de Sombras.`,
+    };
+  }, []);
+
+  const upgradeShadow = useCallback((shadowId: string) => {
+    const current = shadowsRef.current;
+    const target = current.find((s) => s.id === shadowId);
+    if (!target) return { success: false, message: "Sombra no encontrada." };
+
+    const cost = getUpgradeCost(target);
+
+    let canAfford = false;
+    setUserStats((prevStats) => {
+      if (prevStats.gold < cost) return prevStats;
+      canAfford = true;
+      return { ...prevStats, gold: prevStats.gold - cost };
+    });
+
+    if (!canAfford) {
+      return {
+        success: false,
+        message: `Oro insuficiente. Necesitas ${cost} de oro.`,
+      };
+    }
+
+    const updated = { ...target, level: target.level + 1 };
+    const next = current.map((s) => (s.id === shadowId ? updated : s));
+    shadowsRef.current = next;
+    setShadows(next);
+
+    return {
+      success: true,
+      message: `${target.name} ha subido al nivel ${updated.level}.`,
+    };
+  }, []);
+
+  const shadowTotals = calculateShadowTotals(shadows);
 
   // ============ EXISTING FUNCTIONS ============
 
@@ -557,79 +693,4 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const handleUseConsumableItem = useCallback(() => {
-    if (itemToUse) {
-      setUserStats((prevStats) => useConsumableItem(prevStats, itemToUse));
-      setItemToUse(null);
-    }
-  }, [itemToUse, setUserStats]);
-
-  useEffect(() => {
-    handleUseConsumableItem();
-  }, [handleUseConsumableItem]);
-
-  const updateQuest = (
-    questId: string,
-    updates: Partial<Omit<Quest, "id" | "completed" | "progress">>
-  ) => {
-    setUserStats((prevStats) => ({
-      ...prevStats,
-      quests: prevStats.quests.map((quest) =>
-        quest.id === questId
-          ? { ...quest, ...updates }
-          : quest
-      ),
-    }));
-  };
-
-  const rank = getRankInfo(userStats.level);
-
-  return (
-    <UserContext.Provider
-      value={{
-        userStats,
-        setUserStats,
-        addExp,
-        allocateStatPoint,
-        deallocateStatPoint,
-        completeQuest,
-        updateQuestProgress,
-        updateQuest,
-        addCustomQuest,
-        deleteQuest,
-        addItem,
-        removeItem,
-        useItem,
-        addGold,
-        levelUpCount,
-        showLevelUpModal,
-        setShowLevelUpModal,
-        resetLevelUpCount,
-        inCombat,
-        setInCombat,
-        dailyQuests,
-        completeDailyQuest,
-        syncDailyQuests,
-        rank,
-        pendingRankUp,
-        showAwakeningModal,
-        acknowledgeAwakening,
-      }}
-    >
-      {children}
-      <AwakeningModal
-        isOpen={showAwakeningModal}
-        rank={pendingRankUp}
-        onClose={acknowledgeAwakening}
-      />
-    </UserContext.Provider>
-  );
-}
-
-export function useUser() {
-  const context = useContext(UserContext);
-  if (context === undefined) {
-    throw new Error("useUser must be used within a UserProvider");
-  }
-  return context;
-  }
+  const handleUseConsumableItem = u
